@@ -1,9 +1,9 @@
 {
-  "version": "v5.0.35",
-  "download_url": "https://github.com/KAKNAKIAK/naeil-erp-updater/releases/download/v5.0.35/NaeilERPUpdater_Setup_v5.0.35.exe",
-  "sha256": "D2C64269CDFC876DA5CC65DC23629B6684FA155B23B48F00D8042576A078B419",
-  "notes": [
-    "예약마감 행에 수식(예: =항공비*0.75)이 함께 있을 때 0원으로 계산되어 '업데이트할 금액을 입력하세요.' 오류로 진행구분 변경이 실패하던 문제를 수정했습니다.",
-    "0원만 입력된 행은 요금 저장을 시도하지 않고 건너뛰며, 입력값 검증 오류 문구를 서버 지연 오류와 구분해 표시합니다."
-  ]
+    "version":  "v5.0.36",
+    "download_url":  "https://github.com/KAKNAKIAK/naeil-erp-updater/releases/download/v5.0.36/NaeilERPUpdater_Setup_v5.0.36.exe",
+    "sha256":  "AFBAC536BE458BEE41F92E0329D27D4ABFFF090BD7554DFDD0CF68D2B1CCEF58",
+    "notes":  [
+                  "예약마감 행에 수식(예: =항공비*0.75)이 함께 있을 때 0원으로 계산되어 \u0027업데이트할 금액을 입력하세요.\u0027 오류로 진행구분 변경이 실패하던 문제를 수정했습니다.",
+                  "0원만 입력된 행은 요금 저장을 시도하지 않고 건너뛰며, 입력값 검증 오류 문구를 서버 지연 오류와 구분해 표시합니다."
+              ]
 }
