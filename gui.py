@@ -51,7 +51,7 @@ from fare.store import load_fare_snapshot
 from topas.availability import parse_availability_text
 from topas.collector import join_raw_blocks, save_raw_backup
 
-APP_VERSION = "v5.0.35"
+APP_VERSION = "v5.0.36"
 UPDATER_EXE_NAME = "UpdateHelper.exe"
 
 # 그리드 컬럼 정의
@@ -5012,10 +5012,10 @@ class RpaGuiApp:
                     return ""
                 val = self._coerce_fare(row_cells, col_idx)
                 if val is None:
-                    return 0
+                    return ""
                 if val < 0:
                     errors.append(f"{line}행: {label} 요금은 음수가 될 수 없습니다")
-                    return 0
+                    return ""
                 return val
 
             adult_air = coerce_val(col_adult_air, "항공비(성인)")
@@ -6936,6 +6936,24 @@ class RpaGuiApp:
         return bool(inputs_mapping) and 'adult_hotel_input' in inputs_mapping
 
     @staticmethod
+    def _filter_positive_price_inputs(raw_inputs):
+        """0원 또는 숫자로 해석할 수 없는 요금 항목을 제외하고, 0원만 입력됐는지 여부를 함께 반환한다."""
+        filtered = {}
+        has_non_empty = False
+        for key, value in (raw_inputs or {}).items():
+            text = str(value).strip() if value is not None else ""
+            if not text:
+                continue
+            has_non_empty = True
+            try:
+                num = int(float(text.replace(",", "")))
+            except (ValueError, TypeError):
+                continue
+            if num > 0:
+                filtered[key] = str(num)
+        return filtered, (has_non_empty and not filtered)
+
+    @staticmethod
     def _progress_status_row_count(rows, progress_code):
         """현재 페이지에서 지정한 진행구분 행 수를 반환한다."""
         target_code = str(progress_code or '').strip()
@@ -7954,6 +7972,8 @@ class RpaGuiApp:
             if not self._sleep_interruptible(erp_poll_interval):
                 return False
         if save_alert_error:
+            if "입력하세요" in save_alert_error:
+                raise RuntimeError(f"ERP 입력값 오류로 저장되지 않음: {save_alert_error[:120]}")
             raise RuntimeError(f"서버 응답 지연/오류로 저장이 반영되지 않았을 수 있음: {save_alert_error[:120]}")
         if _is_save_modal_open():
             raise RuntimeError("요금 저장 응답 시간 초과(저장 모달이 닫히지 않아 재시도가 필요합니다)")
@@ -8316,16 +8336,17 @@ class RpaGuiApp:
                         "child_fare_input": child_val,
                         "infant_fare_input": infant_val
                     }
-                    inputs_mapping = {
-                        key: value for key, value in inputs_mapping.items()
-                        if str(value).strip() != ""
-                    }
+                    inputs_mapping, had_zero_only_inputs = self._filter_positive_price_inputs(inputs_mapping)
                     set_reservation_requested_for_hotel = (
                         self._should_set_reservation_requested_for_hotel_update(inputs_mapping)
                     )
                     if not inputs_mapping and not progress_code:
-                        print(f" -> [건너뜀] {date_log_str}에 입력할 요금값 또는 진행구분 변경값이 없습니다.")
-                        rpa_history.append({"date": history_date_str, "status": "SKIP", "error": "입력/변경값 없음"})
+                        if had_zero_only_inputs:
+                            print(f" -> [건너뜀] {date_log_str}의 입력 금액이 모두 0원이라 요금 업데이트 대상이 없습니다.")
+                            rpa_history.append({"date": history_date_str, "status": "SKIP", "error": "입력 금액 0원(업데이트 대상 없음)"})
+                        else:
+                            print(f" -> [건너뜀] {date_log_str}에 입력할 요금값 또는 진행구분 변경값이 없습니다.")
+                            rpa_history.append({"date": history_date_str, "status": "SKIP", "error": "입력/변경값 없음"})
                         self._set_job_progress_ui(job_index, result_status='SKIP')
                         self.update_progress_ui(index + 1, total_items)
                         continue

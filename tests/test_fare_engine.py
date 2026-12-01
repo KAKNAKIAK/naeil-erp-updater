@@ -1106,6 +1106,103 @@ class FareEngineTest(unittest.TestCase):
             path = export_results_to_excel(Path(tmp) / "out.xlsx", result.result, {"노선": "ICN-GUM-LJ"})
             self.assertTrue(path.exists())
 
+    def test_sheet_closed_row_with_formulas_does_not_leak_zero_fares(self):
+        class Var:
+            def __init__(self, value):
+                self.value = value
+
+            def get(self):
+                return self.value
+
+        class Sheet:
+            def get_sheet_data(self):
+                return [["2027-01-05", "예약마감", "", "", "", "", "=항공비*0.75", "=항공비*0.1"]]
+
+        app = RpaGuiApp.__new__(RpaGuiApp)
+        app.period_mode_var = Var(False)
+        app.sheet = Sheet()
+
+        rows, errors = app.read_sheet_data()
+
+        self.assertEqual(errors, [])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["progress_status"], "예약마감")
+        self.assertEqual(rows[0]["adult_air"], "")
+        self.assertEqual(rows[0]["child_fare"], "")
+        self.assertEqual(rows[0]["infant_fare"], "")
+
+    def test_filter_positive_price_inputs_drops_zeros_and_tracks_zero_only(self):
+        filtered, zero_only = RpaGuiApp._filter_positive_price_inputs(
+            {"adult_air_input": "0", "child_fare_input": 0, "infant_fare_input": "0,000", "adult_land_input": ""}
+        )
+        self.assertEqual(filtered, {})
+        self.assertTrue(zero_only)
+
+        filtered2, zero_only2 = RpaGuiApp._filter_positive_price_inputs(
+            {"adult_air_input": "370,000", "child_fare_input": "0", "infant_fare_input": ""}
+        )
+        self.assertEqual(filtered2, {"adult_air_input": "370000"})
+        self.assertFalse(zero_only2)
+
+        filtered3, zero_only3 = RpaGuiApp._filter_positive_price_inputs(
+            {"adult_air_input": "", "child_fare_input": ""}
+        )
+        self.assertEqual(filtered3, {})
+        self.assertFalse(zero_only3)
+
+    def test_rpa_worker_loop_skips_price_modal_on_closed_zero_row_and_skips_zero_only_row(self):
+        import erp_cli
+
+        cfg = erp_cli.load_cli_config()
+        runner = erp_cli.HeadlessErpRunner(cfg, dry_run=False)
+        runner._connect_matching_debug_browser = mock.MagicMock(
+            return_value=(mock.MagicMock(), {"address": "127.0.0.1:9224"})
+        )
+        runner.find_and_switch_frame = mock.MagicMock(return_value=True)
+        runner._set_erp_date_input = mock.MagicMock(side_effect=lambda _s, v, _l, **_k: v)
+        runner._set_erp_airline_filter = mock.MagicMock(return_value={"text": "[RF] 에어로케이"})
+        runner._set_erp_text_filter = mock.MagicMock(return_value={"value": "청트랑"})
+        runner._set_erp_hotel_filter = mock.MagicMock(return_value={"value": "", "seq": ""})
+        runner._query_erp_with_retry = mock.MagicMock(return_value=True)
+        runner.get_grid_page_state = mock.MagicMock(return_value=(1, 1, 2, False))
+        runner._current_page_progress_rows = mock.MagicMock(return_value=[
+            {"basePriceSeq": "101", "procCd": "04"},
+            {"basePriceSeq": "102", "procCd": "04"},
+        ])
+        runner._current_page_progress_status_counts = mock.MagicMock(
+            return_value={"total": 2, "reservation_closed": 0}
+        )
+        runner._current_page_progress_status_matches = mock.MagicMock(return_value=False)
+
+        rows = [
+            {
+                "date": "2027-01-05", "date_end": "2027-01-05",
+                "adult_air": "", "adult_hotel": "", "adult_land": "",
+                "adult_tour": "", "adult_profit": "", "child_fare": "0", "infant_fare": "0",
+                "price_desc": "청트랑", "airline_code": "RF", "departure_flight": "",
+                "hotel_name": "", "progress_status": "예약마감",
+            },
+            {
+                "date": "2027-01-06", "date_end": "2027-01-06",
+                "adult_air": "0", "adult_hotel": "", "adult_land": "",
+                "adult_tour": "", "adult_profit": "", "child_fare": "", "infant_fare": "",
+                "price_desc": "청트랑", "airline_code": "RF", "departure_flight": "",
+                "hotel_name": "", "progress_status": "",
+            },
+        ]
+
+        with mock.patch.object(RpaGuiApp, "_save_current_page") as mock_save, \
+             mock.patch.object(RpaGuiApp, "_apply_current_page_progress_status") as mock_prog, \
+             mock.patch.object(RpaGuiApp, "_verify_progress_rows"):
+            history = runner.run_fares(rows)
+
+        mock_save.assert_not_called()
+        mock_prog.assert_called_once()
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[0]["status"], "SUCCESS")
+        self.assertEqual(history[1]["status"], "SKIP")
+        self.assertEqual(history[1]["error"], "입력 금액 0원(업데이트 대상 없음)")
+
 
 if __name__ == "__main__":
     unittest.main()
